@@ -42,7 +42,7 @@ Open an issue here or write to **mustafanevres@gmail.com**.
 
 ## Links
 
-- Product & download: https://mustafanevra.gumroad.com/l/nevres-nesting
+- Product & download: https://mustafanevra.gumroad.com
 - Author: Mustafa Nevres
 
 > Note: this repository holds documentation, release notes and installers only. The source code is closed.
