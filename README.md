@@ -4,7 +4,7 @@
 Works as an **AutoCAD 2020–2027 plugin** and as a **standalone Windows app (Studio)**. One installer, one license.
 
 > 15-day free trial, no credit card. Pro license is a one-time \$99 payment, no subscription.
-> Download / buy: https://mustafanevra.gumroad.com/l/nevres-nesting
+> Download / buy: https://mustafanevra.gumroad.com/
 
 ![Honeycomb nesting of hex nuts on a 2000 mm sheet](honeycomb-nesting.jpg)
 
