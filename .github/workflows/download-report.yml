@@ -1,7 +1,7 @@
 name: Daily download report
 'on':
   schedule:
-  - cron: 0 6 * * *
+  - cron: '*/15 * * * *'
   workflow_dispatch: {}
 permissions:
   contents: read
@@ -20,6 +20,7 @@ jobs:
         restore-keys: |
           download-report-v1-
     - name: Send download report
+      id: report
       env:
         GITHUB_TOKEN: ${{ github.token }}
         GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
@@ -32,6 +33,7 @@ jobs:
         import os
         import smtplib
         import ssl
+        import sys
         import urllib.parse
         import urllib.request
         from datetime import datetime, timezone
@@ -72,6 +74,18 @@ jobs:
         if not assets:
           raise RuntimeError('No published release assets found; report was not sent.')
 
+        state_file = Path('download-report-state/counts.json')
+        previous = json.loads(state_file.read_text(encoding='utf-8')) if state_file.exists() else None
+        current = {asset['id']: asset['count'] for asset in assets}
+        if previous is not None:
+          old = previous['counts']
+          if any(asset['count'] < old[asset['id']] for asset in assets if asset['id'] in old):
+            raise RuntimeError('A download counter decreased; previous state was not replaced.')
+          new_downloads = sum(asset['count'] - old.get(asset['id'], 0) for asset in assets)
+          if os.environ['GITHUB_EVENT_NAME'] == 'schedule' and new_downloads == 0:
+            print('No new downloads; no email sent.')
+            sys.exit(0)
+
         telemetry_url = os.environ['FIRST_OPEN_STATS_URL'].strip()
         if not telemetry_url:
           raise ValueError('FIRST_OPEN_STATS_URL secret must be set.')
@@ -82,10 +96,7 @@ jobs:
         first_run_total = int(telemetry['totalFirstRuns'])
         first_runs_last_24_hours = int(telemetry['firstRunsLast24Hours'])
 
-        state_file = Path('download-report-state/counts.json')
-        previous = json.loads(state_file.read_text(encoding='utf-8')) if state_file.exists() else None
         now = datetime.now(timezone.utc).isoformat(timespec='seconds')
-        current = {asset['id']: asset['count'] for asset in assets}
         lines = [
           'Nevres Nesting GitHub indirme raporu',
           'Kontrol zamani (UTC): ' + now,
@@ -100,13 +111,9 @@ jobs:
         if previous is None:
           lines += ['', 'Ilk rapor: bugunku artis icin henuz onceki kayit yok.']
         else:
-          old = previous['counts']
-          common = [asset for asset in assets if asset['id'] in old]
-          if any(asset['count'] < old[asset['id']] for asset in common):
-            raise RuntimeError('A download counter decreased; previous state was not replaced.')
           lines += ['', 'Onceki rapor zamani (UTC): ' + previous['checked_at'],
-              'Onceki rapordan beri, takip edilen dosyalardaki yeni indirmeler: '
-              + str(sum(asset['count'] - old[asset['id']] for asset in common))]
+              'Onceki rapordan beri, yayindaki dosyalardaki yeni indirmeler: '
+              + str(new_downloads)]
         if previous_first_run_total is None:
           lines.append('Ilk calistirma sayaci icin onceki rapor karsilastirmasi henuz yok.')
         else:
@@ -119,7 +126,7 @@ jobs:
           detail = f"- {asset['tag']} / {asset['name']}: {asset['count']} toplam"
           if previous is not None:
             old_count = previous['counts'].get(asset['id'])
-            detail += ' (yeni takip)' if old_count is None else f" (+{asset['count'] - old_count})"
+            detail += f" (yeni dosya, +{asset['count']})" if old_count is None else f" (+{asset['count'] - old_count})"
           lines.append(detail)
         lines += ['', 'Bu sayilar kisi veya kurulum sayisi degil, GitHub dosya indirme sayisidir.']
 
@@ -138,9 +145,12 @@ jobs:
           'counts': current,
           'first_run_total': first_run_total,
         }), encoding='utf-8')
+        with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+          output.write('sent=true\n')
         print('Download report sent and state saved.')
         PY
     - name: Save download counts for the next report
+      if: steps.report.outputs.sent == 'true'
       uses: actions/cache/save@v4
       with:
         path: download-report-state
