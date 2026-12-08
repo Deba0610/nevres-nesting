@@ -24,6 +24,7 @@ jobs:
         GITHUB_TOKEN: ${{ github.token }}
         GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
         GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+        FIRST_OPEN_STATS_URL: ${{ secrets.FIRST_OPEN_STATS_URL }}
       shell: bash
       run: |
         python3 - <<'PY'
@@ -71,6 +72,16 @@ jobs:
         if not assets:
           raise RuntimeError('No published release assets found; report was not sent.')
 
+        telemetry_url = os.environ['FIRST_OPEN_STATS_URL'].strip()
+        if not telemetry_url:
+          raise ValueError('FIRST_OPEN_STATS_URL secret must be set.')
+        with urllib.request.urlopen(telemetry_url, timeout=30) as response:
+          telemetry = json.load(response)
+        if telemetry.get('ok') is not True:
+          raise RuntimeError('First-run statistics endpoint returned an invalid response.')
+        first_run_total = int(telemetry['totalFirstRuns'])
+        first_runs_last_24_hours = int(telemetry['firstRunsLast24Hours'])
+
         state_file = Path('download-report-state/counts.json')
         previous = json.loads(state_file.read_text(encoding='utf-8')) if state_file.exists() else None
         now = datetime.now(timezone.utc).isoformat(timespec='seconds')
@@ -81,7 +92,11 @@ jobs:
           'Depo: https://github.com/' + repository,
           '',
           'Yayindaki dosyalarin toplam indirilmesi: ' + str(sum(current.values())),
+          '',
+          'Studio ve AutoCAD ilk acilis olaylari (toplam): ' + str(first_run_total),
+          'Son 24 saatte ilk acilis olaylari: ' + str(first_runs_last_24_hours),
         ]
+        previous_first_run_total = previous.get('first_run_total') if previous else None
         if previous is None:
           lines += ['', 'Ilk rapor: bugunku artis icin henuz onceki kayit yok.']
         else:
@@ -92,6 +107,13 @@ jobs:
           lines += ['', 'Onceki rapor zamani (UTC): ' + previous['checked_at'],
               'Onceki rapordan beri, takip edilen dosyalardaki yeni indirmeler: '
               + str(sum(asset['count'] - old[asset['id']] for asset in common))]
+        if previous_first_run_total is None:
+          lines.append('Ilk calistirma sayaci icin onceki rapor karsilastirmasi henuz yok.')
+        else:
+          if first_run_total < previous_first_run_total:
+            raise RuntimeError('First-run total decreased; previous state was not replaced.')
+          lines.append('Onceki rapordan beri yeni ilk calistirmalar: '
+              + str(first_run_total - previous_first_run_total))
         lines += ['', 'Dosyalar:']
         for asset in assets:
           detail = f"- {asset['tag']} / {asset['name']}: {asset['count']} toplam"
@@ -111,7 +133,11 @@ jobs:
           smtp.send_message(message)
 
         state_file.parent.mkdir(parents=True, exist_ok=True)
-        state_file.write_text(json.dumps({'checked_at': now, 'counts': current}), encoding='utf-8')
+        state_file.write_text(json.dumps({
+          'checked_at': now,
+          'counts': current,
+          'first_run_total': first_run_total,
+        }), encoding='utf-8')
         print('Download report sent and state saved.')
         PY
     - name: Save download counts for the next report
