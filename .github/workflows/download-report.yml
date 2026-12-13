@@ -79,18 +79,6 @@ jobs:
         if not assets:
           raise RuntimeError('No published release assets found; report was not sent.')
 
-        state_file = Path('download-report-state/counts.json')
-        previous = json.loads(state_file.read_text(encoding='utf-8')) if state_file.exists() else None
-        current = {asset['id']: asset['count'] for asset in assets}
-        if previous is not None:
-          old = previous['counts']
-          if any(asset['count'] < old[asset['id']] for asset in assets if asset['id'] in old):
-            raise RuntimeError('A download counter decreased; previous state was not replaced.')
-          new_downloads = sum(asset['count'] - old.get(asset['id'], 0) for asset in assets)
-          if os.environ['GITHUB_EVENT_NAME'] == 'schedule' and new_downloads == 0:
-            print('No new downloads; no email sent.')
-            sys.exit(0)
-
         telemetry_url = os.environ['FIRST_OPEN_STATS_URL'].strip()
         if not telemetry_url:
           raise ValueError('FIRST_OPEN_STATS_URL secret must be set.')
@@ -100,6 +88,25 @@ jobs:
           raise RuntimeError('First-run statistics endpoint returned an invalid response.')
         first_run_total = int(telemetry['totalFirstRuns'])
         first_runs_last_24_hours = int(telemetry['firstRunsLast24Hours'])
+
+        state_file = Path('download-report-state/counts.json')
+        previous = json.loads(state_file.read_text(encoding='utf-8')) if state_file.exists() else None
+        current = {asset['id']: asset['count'] for asset in assets}
+        new_downloads = 0
+        first_run_delta = 0
+        if previous is not None:
+          old = previous['counts']
+          if any(asset['count'] < old[asset['id']] for asset in assets if asset['id'] in old):
+            raise RuntimeError('A download counter decreased; previous state was not replaced.')
+          new_downloads = sum(asset['count'] - old.get(asset['id'], 0) for asset in assets)
+          previous_first_run_total = previous.get('first_run_total')
+          if previous_first_run_total is not None:
+            if first_run_total < previous_first_run_total:
+              raise RuntimeError('First-run total decreased; previous state was not replaced.')
+            first_run_delta = first_run_total - previous_first_run_total
+          if os.environ['GITHUB_EVENT_NAME'] == 'schedule' and new_downloads == 0 and first_run_delta == 0:
+            print('No new downloads and no new first runs; no email sent.')
+            sys.exit(0)
 
         now = datetime.now(timezone.utc).isoformat(timespec='seconds')
         lines = [
@@ -112,20 +119,16 @@ jobs:
           'Studio, AutoCAD, ZWCAD ve BricsCAD ilk acilis olaylari (toplam): ' + str(first_run_total),
           'Son 24 saatte ilk acilis olaylari: ' + str(first_runs_last_24_hours),
         ]
-        previous_first_run_total = previous.get('first_run_total') if previous else None
         if previous is None:
           lines += ['', 'Ilk rapor: bugunku artis icin henuz onceki kayit yok.']
         else:
           lines += ['', 'Onceki rapor zamani (UTC): ' + previous['checked_at'],
               'Onceki rapordan beri, yayindaki dosyalardaki yeni indirmeler: '
               + str(new_downloads)]
-        if previous_first_run_total is None:
+        if previous is None or previous.get('first_run_total') is None:
           lines.append('Ilk calistirma sayaci icin onceki rapor karsilastirmasi henuz yok.')
         else:
-          if first_run_total < previous_first_run_total:
-            raise RuntimeError('First-run total decreased; previous state was not replaced.')
-          lines.append('Onceki rapordan beri yeni ilk calistirmalar: '
-              + str(first_run_total - previous_first_run_total))
+          lines.append('Onceki rapordan beri yeni ilk calistirmalar: ' + str(first_run_delta))
         lines += ['', 'Dosyalar:']
         for asset in assets:
           detail = f"- {asset['repository']} / {asset['tag']} / {asset['name']}: {asset['count']} toplam"
