@@ -14,6 +14,10 @@ Works as an **AutoCAD 2020–2027 plugin** and as a **standalone Windows app (St
 
 *Round parts placed inside the holes of the hex parts (manual placement in Studio). The green area is the usable remnant (offcut), which can be saved to stock for later jobs.*
 
+## Download
+
+[![Download Nevres Nesting v1.0.7](https://img.shields.io/badge/DOWNLOAD_NEVRES_NESTING-v1.0.7_(Windows_Setup)-238636?style=for-the-badge&logo=windows&logoColor=white)](https://nevres-license.nevres-license-server.workers.dev/NevresNesting_Setup_1.0.7.zip?src=readme)
+
 ## Features
 
 - **True-shape nesting (NFP):** parts are placed by their real geometry, not bounding boxes.
